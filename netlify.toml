@@ -1,0 +1,13 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Plain HTML, CSS and JavaScript: there is no build command,
+# so Netlify publishes the files in this folder as they are.
+[build]
+  publish = "."
+
+# The page is called app.html, not index.html.
+# This shows app.html when someone opens the home page.
+[[redirects]]
+  from = "/"
+  to = "/app.html"
+  status = 200
