@@ -1,13 +1,18 @@
 let currentIndex = 0;
 let answers = {};
+let isTransitioning = false;
+let questionRefs = null;
 
 // Render the welcome screen inside #app.
 function renderWelcome() {
+  questionRefs = null;
+  isTransitioning = false;
+
   const app = document.getElementById("app");
   app.textContent = "";
 
   const section = document.createElement("section");
-  section.className = "screen screen-welcome";
+  section.className = "screen screen-welcome quiz-card";
 
   const heading = document.createElement("h1");
   heading.className = "screen-title";
@@ -31,32 +36,172 @@ function renderWelcome() {
   app.append(section);
 }
 
-// Render the current question from QUESTIONS inside #app.
-function renderQuestion() {
+// Pick a short encouraging Macedonian message based on question progress.
+function getEncouragement(questionNumber, total) {
+  const messages = {
+    first: "Да почнеме!",
+    quarter: "Одлично почнувте!",
+    half: "Одите одлично!",
+    threeQuarters: "Над половина сте!",
+    almost: "Скоро стигнавте!",
+    last: "Уште само ова!"
+  };
+
+  if (questionNumber === 1) {
+    return messages.first;
+  }
+  if (questionNumber === total) {
+    return messages.last;
+  }
+
+  const ratio = questionNumber / total;
+  if (ratio <= 0.25) {
+    return messages.quarter;
+  }
+  if (ratio <= 0.5) {
+    return messages.half;
+  }
+  if (ratio <= 0.75) {
+    return messages.threeQuarters;
+  }
+  return messages.almost;
+}
+
+// Build the persistent question screen shell once and store element references.
+function createQuestionShell() {
   const app = document.getElementById("app");
   app.textContent = "";
 
-  const question = QUESTIONS[currentIndex];
-
   const section = document.createElement("section");
-  section.className = "screen screen-question";
+  section.className = "screen screen-question quiz-card";
 
   const progress = document.createElement("div");
   progress.className = "progress";
 
+  const progressHeader = document.createElement("div");
+  progressHeader.className = "progress-header";
+
   const progressText = document.createElement("p");
   progressText.className = "progress-text";
-  progressText.textContent = `Прашање ${currentIndex + 1} од ${QUESTIONS.length}`;
+
+  const progressMessage = document.createElement("p");
+  progressMessage.className = "progress-message";
+
+  progressHeader.append(progressText, progressMessage);
 
   const progressBar = document.createElement("div");
   progressBar.className = "progress-bar";
 
   const progressFill = document.createElement("div");
   progressFill.className = "progress-fill";
-  progressFill.style.width = `${((currentIndex + 1) / QUESTIONS.length) * 100}%`;
+  progressFill.style.width = "0%";
 
   progressBar.append(progressFill);
-  progress.append(progressText, progressBar);
+  progress.append(progressHeader, progressBar);
+
+  const questionBody = document.createElement("div");
+  questionBody.className = "question-body";
+
+  section.append(progress, questionBody);
+  app.append(section);
+
+  questionRefs = {
+    section,
+    progressText,
+    progressMessage,
+    progressFill,
+    questionBody
+  };
+}
+
+// Update the progress counter, encouraging text, and bar width.
+function updateProgressArea(animateText) {
+  const { progressText, progressMessage, progressFill } = questionRefs;
+  const newCounter = `Прашање ${currentIndex + 1} од ${QUESTIONS.length}`;
+  const newMessage = getEncouragement(currentIndex + 1, QUESTIONS.length);
+
+  progressFill.style.width = `${((currentIndex + 1) / QUESTIONS.length) * 100}%`;
+
+  if (!animateText) {
+    progressText.textContent = newCounter;
+    progressMessage.textContent = newMessage;
+    return;
+  }
+
+  function swapText(el, nextText) {
+    el.classList.remove("is-text-entering");
+    el.classList.add("is-text-leaving");
+    setTimeout(() => {
+      el.textContent = nextText;
+      el.classList.remove("is-text-leaving");
+      void el.offsetWidth;
+      el.classList.add("is-text-entering");
+    }, 200);
+  }
+
+  swapText(progressText, newCounter);
+  setTimeout(() => {
+    swapText(progressMessage, newMessage);
+  }, 100);
+}
+
+// Fade out the current question body, swap to nextIndex, and fade in.
+function goToQuestion(nextIndex) {
+  if (isTransitioning) {
+    return;
+  }
+  isTransitioning = true;
+
+  const { questionBody } = questionRefs;
+  questionBody.classList.remove("is-entering");
+  questionBody.classList.add("is-leaving");
+
+  let done = false;
+  function finishSwap() {
+    if (done) {
+      return;
+    }
+    done = true;
+    questionBody.classList.remove("is-leaving");
+    currentIndex = nextIndex;
+    updateProgressArea(true);
+    renderQuestionBody(true);
+    isTransitioning = false;
+  }
+
+  questionBody.addEventListener("animationend", finishSwap, { once: true });
+  setTimeout(finishSwap, 300);
+}
+
+// Fade out the question screen, then show the result screen.
+function goToResult(finalAnswers) {
+  if (isTransitioning) {
+    return;
+  }
+  isTransitioning = true;
+
+  const { section } = questionRefs;
+  section.classList.add("is-leaving");
+
+  let done = false;
+  function finishResult() {
+    if (done) {
+      return;
+    }
+    done = true;
+    questionRefs = null;
+    isTransitioning = false;
+    renderResult(finalAnswers);
+  }
+
+  section.addEventListener("animationend", finishResult, { once: true });
+  setTimeout(finishResult, 300);
+}
+
+// Render only the current question's group, text, options, and nav buttons.
+function renderQuestionBody(animateEnter) {
+  const { questionBody } = questionRefs;
+  const question = QUESTIONS[currentIndex];
 
   const group = document.createElement("p");
   group.className = "question-group";
@@ -64,6 +209,7 @@ function renderQuestion() {
 
   const title = document.createElement("h2");
   title.className = "question-text";
+  title.tabIndex = -1;
   title.textContent = question.text;
 
   const optionsBox = document.createElement("div");
@@ -88,6 +234,9 @@ function renderQuestion() {
     }
 
     btn.addEventListener("click", () => {
+      if (isTransitioning) {
+        return;
+      }
       message.textContent = "";
 
       if (question.multiple) {
@@ -104,15 +253,14 @@ function renderQuestion() {
       answers[question.id] = option.value;
 
       if (question.id === "skinType" && option.value === "normal") {
-        renderResult(answers);
+        goToResult(answers);
         return;
       }
 
       if (currentIndex < QUESTIONS.length - 1) {
-        currentIndex++;
-        renderQuestion();
+        goToQuestion(currentIndex + 1);
       } else {
-        renderResult(answers);
+        goToResult(answers);
       }
     });
 
@@ -127,26 +275,14 @@ function renderQuestion() {
   backButton.className = "btn btn-secondary";
   backButton.textContent = "Назад";
   backButton.addEventListener("click", () => {
+    if (isTransitioning) {
+      return;
+    }
     if (currentIndex > 0) {
-      currentIndex--;
-      renderQuestion();
+      goToQuestion(currentIndex - 1);
     } else {
-      // Show "Pura Perla" text if logo.png fails to load.
-function setupLogoFallback() {
-  const logoImg = document.querySelector(".logo-img");
-  if (!logoImg) {
-    return;
-  }
-  logoImg.addEventListener("error", () => {
-    const fallback = document.createElement("span");
-    fallback.className = "logo";
-    fallback.textContent = "Pura Perla";
-    logoImg.replaceWith(fallback);
-  });
-}
-
-setupLogoFallback();
-renderWelcome();
+      questionRefs = null;
+      renderWelcome();
     }
   });
   navButtons.append(backButton);
@@ -157,23 +293,43 @@ renderWelcome();
     nextButton.className = "btn btn-primary";
     nextButton.textContent = "Продолжи";
     nextButton.addEventListener("click", () => {
+      if (isTransitioning) {
+        return;
+      }
       const picked = answers[question.id];
       if (!Array.isArray(picked) || picked.length === 0) {
         message.textContent = "Ве молиме изберете барем една опција.";
         return;
       }
       if (currentIndex < QUESTIONS.length - 1) {
-        currentIndex++;
-        renderQuestion();
+        goToQuestion(currentIndex + 1);
       } else {
-        renderResult(answers);
+        goToResult(answers);
       }
     });
     navButtons.append(nextButton);
   }
 
-  section.append(progress, group, title, optionsBox, message, navButtons);
-  app.append(section);
+  questionBody.replaceChildren(group, title, optionsBox, message, navButtons);
+
+  if (animateEnter) {
+    questionBody.classList.remove("is-entering");
+    void questionBody.offsetWidth;
+    questionBody.classList.add("is-entering");
+    title.focus();
+  }
+}
+
+// Show the question screen, building the persistent shell on first appearance.
+function renderQuestion() {
+  if (!questionRefs) {
+    createQuestionShell();
+    updateProgressArea(false);
+    renderQuestionBody(false);
+    return;
+  }
+  updateProgressArea(true);
+  renderQuestionBody(true);
 }
 
 // Turn customer answers into true/false flags matching FLAGS in rules.js.
@@ -494,19 +650,104 @@ function renderResult(finalAnswers) {
   app.append(section);
 }
 
-// Show "Pura Perla" text if logo.png fails to load.
+// Show "Pura Perla" text if logo.png or logo-light.png fails to load.
 function setupLogoFallback() {
-  const logoImg = document.querySelector(".logo-img");
-  if (!logoImg) {
-    return;
-  }
-  logoImg.addEventListener("error", () => {
-    const fallback = document.createElement("span");
-    fallback.className = "logo";
-    fallback.textContent = "Pura Perla";
-    logoImg.replaceWith(fallback);
+  const logoImgs = document.querySelectorAll(".logo-img");
+  logoImgs.forEach((logoImg) => {
+    logoImg.addEventListener("error", () => {
+      const fallback = document.createElement("span");
+      fallback.className = "logo";
+      fallback.textContent = "Pura Perla";
+      logoImg.replaceWith(fallback);
+    });
   });
 }
 
+// Create an inline SVG moon or sun icon using createElementNS.
+function createThemeIcon(isDark) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  if (isDark) {
+    const circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "4");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41");
+    svg.append(circle, path);
+  } else {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z");
+    svg.append(path);
+  }
+
+  return svg;
+}
+
+// Add the header theme toggle button and sync with prefers-color-scheme.
+function setupThemeToggle() {
+  const header = document.querySelector(".site-header");
+  if (!header) {
+    return;
+  }
+
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const initialTheme = prefersDark ? "dark" : "light";
+  document.documentElement.dataset.theme = initialTheme;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "theme-toggle";
+  btn.setAttribute("aria-label", "Промени тема");
+
+  function updateButton(theme) {
+    const isDark = theme === "dark";
+    btn.setAttribute("aria-pressed", String(isDark));
+    btn.replaceChildren(createThemeIcon(isDark));
+  }
+
+  updateButton(initialTheme);
+
+  btn.addEventListener("click", () => {
+    const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = nextTheme;
+    updateButton(nextTheme);
+  });
+
+  header.append(btn);
+}
+
+// Add .is-scrolled to .site-header when scrolled past 8px, throttled with rAF.
+function setupHeaderScroll() {
+  const header = document.querySelector(".site-header");
+  if (!header) {
+    return;
+  }
+
+  let ticking = false;
+  window.addEventListener("scroll", () => {
+    if (ticking) {
+      return;
+    }
+    ticking = true;
+    window.requestAnimationFrame(() => {
+      header.classList.toggle("is-scrolled", window.scrollY > 8);
+      ticking = false;
+    });
+  }, { passive: true });
+}
+
+setupThemeToggle();
+setupHeaderScroll();
 setupLogoFallback();
 renderWelcome();

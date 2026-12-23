@@ -4,12 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pura Perla – Clean Skin Ritual Advisor</title>
+  <link rel="preload" as="image" href="bg-marble-light.jpg" media="(prefers-color-scheme: light)">
+  <link rel="preload" as="image" href="bg-marble-dark.jpg" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="site-header">
     <a class="logo-link" href="https://puraperla.mk/" target="_blank" rel="noopener" aria-label="Pura Perla – puraperla.mk">
-      <img class="logo-img" src="logo.png" alt="Pura Perla" width="280" height="80">
+      <img class="logo-img logo-img-light" src="logo.png" alt="Pura Perla" width="280" height="80" loading="eager">
+      <img class="logo-img logo-img-dark" src="logo-light.png" alt="" aria-hidden="true" width="280" height="80" loading="eager">
     </a>
     <p class="tagline">Природен советник за нега на кожа</p>
   </header>
