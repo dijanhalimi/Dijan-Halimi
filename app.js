@@ -383,31 +383,72 @@ function getRoutine(answers) {
   };
 }
 
-// Create one product card element with image, name, collection, badge, and link.
-function createProductCard(product) {
+// Create one flip-card with a logo back and product-card front.
+function createProductCard(product, index, totalCount) {
+  const flipCard = document.createElement("div");
+  flipCard.className = "flip-card";
+
+  const flipInner = document.createElement("div");
+  flipInner.className = "flip-inner";
+  const stepDelay = Math.min(0.18, 1.2 / Math.max(totalCount, 1));
+  flipInner.style.transitionDelay = `${index * stepDelay}s`;
+
+  const flipBack = document.createElement("div");
+  flipBack.className = "flip-back";
+  flipBack.setAttribute("aria-hidden", "true");
+
+  const backLogoLight = document.createElement("img");
+  backLogoLight.className = "flip-back-logo logo-img-light";
+  backLogoLight.src = "logo.png";
+  backLogoLight.alt = "";
+  backLogoLight.setAttribute("aria-hidden", "true");
+
+  const backLogoDark = document.createElement("img");
+  backLogoDark.className = "flip-back-logo logo-img-dark";
+  backLogoDark.src = "logo-light.png";
+  backLogoDark.alt = "";
+  backLogoDark.setAttribute("aria-hidden", "true");
+
+  [backLogoLight, backLogoDark].forEach((logoEl) => {
+    logoEl.addEventListener("error", () => {
+      if (flipBack.querySelector(".flip-back-fallback")) {
+        return;
+      }
+      const fallback = document.createElement("span");
+      fallback.className = "flip-back-fallback";
+      fallback.textContent = "Pura Perla";
+      flipBack.replaceChildren(fallback);
+    });
+  });
+
+  flipBack.append(backLogoLight, backLogoDark);
+
   const card = document.createElement("article");
   card.className = "product-card";
+  card.inert = true;
 
+  let productImg = null;
   if (product.image) {
-    const img = document.createElement("img");
-    img.className = "product-image";
-    img.src = product.image;
-    img.alt = product.name;
-    img.loading = "lazy";
-    img.width = 400;
-    img.height = 300;
-    img.addEventListener("error", () => {
+    productImg = document.createElement("img");
+    productImg.className = "product-image";
+    productImg.src = product.image;
+    productImg.alt = product.name;
+    productImg.loading = "eager";
+    productImg.width = 400;
+    productImg.height = 300;
+    productImg.addEventListener("error", () => {
       const placeholder = document.createElement("div");
       placeholder.className = "image-placeholder";
       placeholder.textContent = product.name ? product.name.charAt(0) : "";
-      img.replaceWith(placeholder);
+      productImg.replaceWith(placeholder);
     });
-    card.append(img);
+    card.append(productImg);
   }
 
   const name = document.createElement("h3");
   name.className = "product-name";
   name.textContent = product.name;
+  name.title = product.name;
 
   const collection = document.createElement("p");
   collection.className = "product-collection";
@@ -430,7 +471,14 @@ function createProductCard(product) {
   link.textContent = "Купи на puraperla.mk";
   card.append(link);
 
-  return card;
+  flipInner.append(flipBack, card);
+  flipCard.append(flipInner);
+
+  flipInner.addEventListener("transitionend", () => {
+    card.inert = false;
+  }, { once: true });
+
+  return { flipCard, card, productImg };
 }
 
 // Render the optional Netlify Forms promo sign-up inside a container.
@@ -594,14 +642,45 @@ function renderResult(finalAnswers) {
   const productList = document.createElement("div");
   productList.className = "product-list";
 
-  routine.products.forEach((product, index) => {
-    if (!product) {
-      return;
-    }
-    const card = createProductCard(product);
-    card.style.animationDelay = `${index * 0.08}s`;
-    productList.append(card);
+  const validProducts = routine.products.filter(Boolean);
+  const cardRefs = [];
+
+  validProducts.forEach((product, index) => {
+    const ref = createProductCard(product, index, validProducts.length);
+    cardRefs.push(ref);
+    productList.append(ref.flipCard);
   });
+
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reducedMotion) {
+    cardRefs.forEach((ref) => {
+      ref.flipCard.classList.add("is-flipped");
+      ref.card.inert = false;
+    });
+  } else {
+    const imagePromises = cardRefs
+      .map((ref) => ref.productImg)
+      .filter((img) => img && !img.complete)
+      .map((img) => new Promise((resolve) => {
+        img.addEventListener("load", resolve, { once: true });
+        img.addEventListener("error", resolve, { once: true });
+      }));
+
+    const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 1500));
+
+    Promise.race([Promise.all(imagePromises), timeoutPromise]).then(() => {
+      setTimeout(() => {
+        window.requestAnimationFrame(() => {
+          cardRefs.forEach((ref, index) => {
+            ref.flipCard.classList.add("is-flipped");
+            setTimeout(() => {
+              ref.card.inert = false;
+            }, 950 + index * 180);
+          });
+        });
+      }, 400);
+    });
+  }
 
   section.append(heading, intro, productList);
 
