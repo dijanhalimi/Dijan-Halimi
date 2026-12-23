@@ -583,6 +583,7 @@ function renderPromoForm(container) {
     try {
       const body = new URLSearchParams({
         "form-name": "promo",
+        "bot-field": "", // spam trap: real visitors leave it empty
         email: emailValue
       }).toString();
 
